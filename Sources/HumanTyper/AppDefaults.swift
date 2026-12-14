@@ -8,6 +8,8 @@ enum AppDefaults {
     static let keepInMenuBar = "keepInMenuBar"
     static let keepTyping = "keepTypingInTarget"
     static let stopWithEsc = "stopWithEsc"
+    static let formatBold = "formatBold"
+    static let listMode = "listMode"
     static let showInspector = "showInspector"
     static let advancedExpanded = "advancedExpanded"
     static let profile = "profile"
@@ -16,7 +18,7 @@ enum AppDefaults {
 
     static func register() {
         UserDefaults.standard.register(defaults: [
-            startDelay: 5, playSound: true, notify: true, keepInMenuBar: false, showInspector: true, keepTyping: true, stopWithEsc: true,
+            startDelay: 5, playSound: true, notify: true, keepInMenuBar: false, showInspector: true, keepTyping: true, stopWithEsc: true, formatBold: true, listMode: "appContinues",
         ])
         migrateFromPythonOnce()
     }

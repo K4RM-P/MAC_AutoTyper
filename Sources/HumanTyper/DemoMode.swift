@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 import HumanTyperEngine
 
@@ -24,10 +25,26 @@ enum DemoMode {
     Weather, of course, changes everything. On Tuesday the sky turned slate grey, the wind picked up, and by noon a steady rain was drumming on the tin roof. Nobody minded; the garden needed it.
     """
 
+    /// Pasted-style content: a numbered list, bold words and a bulleted list.
+    @MainActor static var richSample: NSAttributedString {
+        let html = """
+        <p>Packing list for the weekend</p>
+        <ol><li>Passport and <b>tickets</b></li><li>Phone charger</li><li><b>Umbrella</b></li></ol>
+        <p>Things to <b>remember</b>:</p>
+        <ul><li>Water the plants</li><li>Lock the back door</li></ul>
+        <p>That is everything.</p>
+        """
+        let a = (try? NSAttributedString(data: Data(html.utf8), options: [.documentType: NSAttributedString.DocumentType.html,
+                                                                          .characterEncoding: String.Encoding.utf8.rawValue],
+                                         documentAttributes: nil)) ?? NSAttributedString(string: sample)
+        return RichPaste.sanitize(a)
+    }
+
     @MainActor static func apply(to s: TypingSession) {
         guard let state else { return }
         s.profile = Profile()
-        if state != "empty" { s.text = sample; s.textChanged() }
+        if state == "rich" { s.setAttributed(richSample) }
+        else if state != "empty" { s.setPlainText(sample) }
         let chars = sample.count
         switch state {
         case "countdown": s.setDemo(phase: .countdown(3))

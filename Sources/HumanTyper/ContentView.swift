@@ -5,7 +5,6 @@ import HumanTyperEngine
 struct ContentView: View {
     @Environment(TypingSession.self) private var session
     @AppStorage(AppDefaults.showInspector) private var showInspector = true
-    @FocusState private var editorFocused: Bool
 
     var body: some View {
         @Bindable var session = session
@@ -21,11 +20,8 @@ struct ContentView: View {
             .sheet(isPresented: $session.showPermissionSheet) { PermissionSheet() }
             .frame(minWidth: 720, minHeight: 520)
             .animation(.smooth(duration: 0.3), value: session.phase)
-            .onChange(of: session.text) { session.textChanged() }
             .onChange(of: session.profile) { session.profileChanged() }
             .onAppear {
-                session.textChanged()
-                editorFocused = !DemoMode.isActive
                 if DemoMode.state == "settings" { NSApp.sendAction(Selector(("showSettingsWindow:")), to: nil, from: nil) }
             }
     }
@@ -36,19 +32,13 @@ struct ContentView: View {
     }
 
     @ViewBuilder private var editorArea: some View {
-        @Bindable var session = session
         ZStack {
             if session.isRunActive || session.showsCapsule {
                 RunTextView().transition(.opacity)
             } else {
-                TextEditor(text: $session.text)
-                    .font(.body)
-                    .scrollContentBackground(.hidden)
-                    .padding(.horizontal, 15)   // plus TextEditor's own 5 pt text inset = 20 pt
-                    .padding(.top, 11)
-                    .focused($editorFocused)
+                RichEditor()
                     .overlay {
-                        if session.text.isEmpty {
+                        if session.isEmpty {
                             ContentUnavailableView {
                                 Label("Paste Text to Type", systemImage: "text.cursor")
                             } description: {

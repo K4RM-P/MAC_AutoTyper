@@ -39,6 +39,9 @@ private struct LineView: View {
     private var styled: AttributedString {
         var a = AttributedString(line.text.isEmpty ? " " : line.text)
         a.foregroundColor = .primary
+        for r in line.bold where r.upperBound <= line.length {
+            a[a.index(a.startIndex, offsetByCharacters: r.lowerBound)..<a.index(a.startIndex, offsetByCharacters: r.upperBound)].font = .body.bold()
+        }
         let local = min(max(typed - line.start, 0), line.length)
         let split = a.index(a.startIndex, offsetByCharacters: local)
         a[a.startIndex..<split].foregroundColor = .secondary
@@ -46,6 +49,11 @@ private struct LineView: View {
         if typed >= line.start, typed <= line.start + line.length, local < line.length {
             let next = a.index(split, offsetByCharacters: 1)
             a[split..<next].backgroundColor = Color.accentColor.opacity(0.35)
+        }
+        if let marker = line.marker {   // list markers are shown for orientation; the app types its own
+            var m = AttributedString(marker + " ")
+            m.foregroundColor = .secondary
+            return m + a
         }
         return a
     }

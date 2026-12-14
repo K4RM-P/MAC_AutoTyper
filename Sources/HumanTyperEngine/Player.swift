@@ -3,12 +3,20 @@ import Synchronization
 
 /// What the player drives. Implemented by the Quartz backend and by test recorders.
 public protocol KeyboardBackend: AnyObject, Sendable {
-    func keyDown(_ event: Event, shift: Bool)
-    func keyUp(_ event: Event, shift: Bool)
+    func keyDown(_ event: Event, shift: Bool, command: Bool)
+    func keyUp(_ event: Event, shift: Bool, command: Bool)
     func shiftDown()
     func shiftUp()
+    func commandDown()
+    func commandUp()
     /// Why the run should abort right now (Esc, pointer in the corner), if it should.
     func abortReason() -> String?
+    /// Whether a ⌘ shortcut would take effect right now. Apps ignore menu shortcuts while they are in the background.
+    func shortcutsReady() -> Bool
+}
+
+public extension KeyboardBackend {
+    func shortcutsReady() -> Bool { true }
 }
 
 public protocol PlayerClock: Sendable {
@@ -43,6 +51,7 @@ public final class Player: @unchecked Sendable {
     private let backend: any KeyboardBackend
     private let clock: any PlayerClock
     private let onProgress: (@Sendable (_ done: Int, _ total: Int, _ t: Double) -> Void)?
+    private let onWaiting: (@Sendable (_ waiting: Bool) -> Void)?
     private let controls = Mutex(Controls())
     public let total: Int
 
@@ -50,10 +59,13 @@ public final class Player: @unchecked Sendable {
     private var held: [Int: Event] = [:]
     private var wantShift = false
     private var physShift = false
+    private var wantCommand = false
+    private var physCommand = false
 
     public init(events: [Event], backend: any KeyboardBackend, clock: any PlayerClock = SystemClock(),
-                onProgress: (@Sendable (Int, Int, Double) -> Void)? = nil) {
-        self.events = events; self.backend = backend; self.clock = clock; self.onProgress = onProgress
+                onProgress: (@Sendable (Int, Int, Double) -> Void)? = nil,
+                onWaiting: (@Sendable (Bool) -> Void)? = nil) {
+        self.events = events; self.backend = backend; self.clock = clock; self.onProgress = onProgress; self.onWaiting = onWaiting
         total = events.reduce(0) { $0 + ($1.kind == .down ? 1 : 0) }
     }
 
@@ -110,11 +122,24 @@ public final class Player: @unchecked Sendable {
                     let gap = clock.now() - t0
                     offset += gap; target += gap
                     if wantShift, !physShift { backend.shiftDown(); physShift = true }
+                    if wantCommand, !physCommand { backend.commandDown(); physCommand = true }
                     continue
                 }
                 let now = clock.now()
                 if now >= target { break }
                 clock.sleep(min(Self.slice, target - now))
+            }
+            if ev.kind == .commandDown, !backend.shortcutsReady() {
+                // Hold here until the target app is in front, then carry on; later events shift by the wait, as after a pause.
+                let t0 = clock.now()
+                onWaiting?(true)
+                defer { onWaiting?(false) }
+                while !backend.shortcutsReady() {
+                    if flags().stop { return .stopped }
+                    if let reason = backend.abortReason() { return .aborted(reason) }
+                    clock.sleep(Self.slice)
+                }
+                offset += clock.now() - t0
             }
             dispatch(ev)
         }
@@ -130,21 +155,29 @@ public final class Player: @unchecked Sendable {
             if !physShift { backend.shiftDown(); physShift = true }
         case .down:
             held[ev.idx] = ev
-            backend.keyDown(ev, shift: physShift)
+            backend.keyDown(ev, shift: physShift, command: physCommand)
             done += 1
             onProgress?(done, total, ev.t)
         case .up:
-            if held.removeValue(forKey: ev.idx) != nil { backend.keyUp(ev, shift: physShift) }
+            if held.removeValue(forKey: ev.idx) != nil { backend.keyUp(ev, shift: physShift, command: physCommand) }
         case .shiftUp:
             wantShift = false
             if physShift { backend.shiftUp(); physShift = false }
+        case .commandDown:
+            wantCommand = true
+            if !physCommand { backend.commandDown(); physCommand = true }
+        case .commandUp:
+            wantCommand = false
+            if physCommand { backend.commandUp(); physCommand = false }
         }
     }
 
     private func releaseAll() {
         for idx in held.keys.sorted(by: >) {
-            if let ev = held.removeValue(forKey: idx) { backend.keyUp(ev, shift: physShift) }
+            if let ev = held.removeValue(forKey: idx) { backend.keyUp(ev, shift: physShift, command: physCommand) }
         }
-        if physShift { backend.shiftUp(); physShift = false }   // wantShift stays set so a resume can press it again
+        // wantShift / wantCommand stay set so a resume can press them again
+        if physCommand { backend.commandUp(); physCommand = false }
+        if physShift { backend.shiftUp(); physShift = false }
     }
 }

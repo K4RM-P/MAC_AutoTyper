@@ -12,26 +12,31 @@ final class FakeClock: PlayerClock, @unchecked Sendable {
 }
 
 final class Recorder: KeyboardBackend, @unchecked Sendable {
-    struct Entry { var kind: String; var idx: Int; var shift: Bool }
+    struct Entry { var kind: String; var idx: Int; var shift: Bool; var command = false }
     private(set) var log: [Entry] = []
     private(set) var output: [Character] = []
     private(set) var held: Set<Int> = []
     private(set) var shiftHeld = false
+    private(set) var commandHeld = false
     private(set) var downs = 0
     var abortAfter: Int?
     var onKeyDown: (@Sendable (Event) -> Void)?
     let strokes: [Stroke]
     init(_ strokes: [Stroke]) { self.strokes = strokes }
 
-    func keyDown(_ e: Event, shift: Bool) {
-        log.append(Entry(kind: "down", idx: e.idx, shift: shift)); held.insert(e.idx); downs += 1
-        switch e.key! { case .backspace: _ = output.popLast(); case .char(let c): output.append(c) }
+    func keyDown(_ e: Event, shift: Bool, command: Bool) {
+        log.append(Entry(kind: "down", idx: e.idx, shift: shift, command: command)); held.insert(e.idx); downs += 1
+        switch e.key! { case .backspace: _ = output.popLast(); case .char(let c): output.append(c); case .command: break }
         onKeyDown?(e)
     }
-    func keyUp(_ e: Event, shift: Bool) { log.append(Entry(kind: "up", idx: e.idx, shift: shift)); held.remove(e.idx) }
+    func keyUp(_ e: Event, shift: Bool, command: Bool) { log.append(Entry(kind: "up", idx: e.idx, shift: shift, command: command)); held.remove(e.idx) }
     func shiftDown() { log.append(Entry(kind: "shift_down", idx: -1, shift: true)); shiftHeld = true }
     func shiftUp() { log.append(Entry(kind: "shift_up", idx: -1, shift: false)); shiftHeld = false }
+    func commandDown() { log.append(Entry(kind: "command_down", idx: -1, shift: false, command: true)); commandHeld = true }
+    func commandUp() { log.append(Entry(kind: "command_up", idx: -1, shift: false)); commandHeld = false }
     func abortReason() -> String? { if let a = abortAfter, downs >= a { return "Esc pressed" }; return nil }
+    var ready: @Sendable () -> Bool = { true }
+    func shortcutsReady() -> Bool { ready() }
 }
 
 private func make(_ text: String = "Hello World ABC def", _ prof: Profile? = nil, seed: UInt64 = 1)

@@ -81,13 +81,14 @@ public enum Keyboard {
         "'": 39, "k": 40, ";": 41, "\\": 42, ",": 43, "/": 44, "n": 45, "m": 46, ".": 47, "`": 50,
     ]
     public static let returnCode: UInt16 = 36, tabCode: UInt16 = 48, spaceCode: UInt16 = 49
-    public static let deleteCode: UInt16 = 51, escapeCode: UInt16 = 53, shiftCode: UInt16 = 56
+    public static let deleteCode: UInt16 = 51, escapeCode: UInt16 = 53, shiftCode: UInt16 = 56, commandCode: UInt16 = 55
 }
 
-/// A plan stroke's key: one character, or Backspace.
+/// A plan stroke's key: one character, Backspace, or a Command shortcut such as ⌘B.
 public enum StrokeKey: Hashable, Sendable {
     case char(Character)
     case backspace
+    case command(Character)
 
     public var character: Character? { if case .char(let c) = self { c } else { nil } }
 }
@@ -102,9 +103,13 @@ public struct KeySpec: Sendable {
     public let shift: Bool
     public let uni: String?
     public let phys: PhysKey
+    public var command = false
 }
 
 public func keySpec(_ key: StrokeKey, newlineShift: Bool = false) -> KeySpec {
+    if case .command(let c) = key, let code = Keyboard.keycodes[c] {
+        return KeySpec(code: code, shift: false, uni: nil, phys: .code(code), command: true)
+    }
     guard case .char(let ch) = key else {
         return KeySpec(code: Keyboard.deleteCode, shift: false, uni: nil, phys: .code(Keyboard.deleteCode))
     }

@@ -8,7 +8,9 @@ import UserNotifications
 struct DisplayLine: Identifiable, Equatable {
     let id: Int
     let text: String
-    let start: Int      // offset in characters from the start of the text
+    let start: Int          // offset in characters from the start of the text
+    var bold: [Range<Int>] = []   // bold runs, relative to the start of this line
+    var marker: String?     // list marker shown in front of the line (display only)
     var length: Int { text.count }
 }
 
@@ -17,6 +19,13 @@ private struct PreparedRun: Sendable {
     let events: [Event]
     let committed: [Int]     // text already typed that will never be erased, by number of strokes sent
     let duration: Double
+}
+
+/// The frontmost app's process id, readable from the player thread.
+private final class FrontmostBox: Sendable {
+    private let pid = Mutex<pid_t>(NSWorkspace.shared.frontmostApplication?.processIdentifier ?? 0)
+    func set(_ p: pid_t) { pid.withLock { $0 = p } }
+    func get() -> pid_t { pid.withLock { $0 } }
 }
 
 private final class ProgressBox: Sendable {
@@ -34,8 +43,12 @@ final class TypingSession {
     struct Estimate: Equatable { var duration: Double; var typos: Int; var effectiveWPM: Double }
 
     // MARK: inputs
-    var text = ""
     var profile = AppDefaults.loadProfile()
+    private(set) var attributed = NSAttributedString()     // what the editor holds, formatting included
+    private(set) var document = RichDocument("")           // the same, as the engine sees it
+    private(set) var hasText = false
+    private(set) var editRevision = 0                      // bumped when the text is replaced from outside the editor
+    var text: String { document.string }
 
     // MARK: state shown by the UI
     private(set) var phase: Phase = .idle
@@ -50,6 +63,7 @@ final class TypingSession {
     private(set) var liveWPM = 0.0
     private(set) var resultMessage = ""
     private(set) var targetName: String?
+    private(set) var waitingForTarget = false    // a shortcut (bold) is waiting for the target app to be in front
     var showPermissionSheet = false
     var accessGranted = false
 
@@ -57,6 +71,7 @@ final class TypingSession {
     @ObservationIgnored private var seed = UInt64.random(in: 1..<(1 << 31))
     @ObservationIgnored private var runTask: Task<Void, Never>?
     @ObservationIgnored private var estimateTask: Task<Void, Never>?
+    @ObservationIgnored private var rebuildTask: Task<Void, Never>?
     @ObservationIgnored private var focusTask: Task<Void, Never>?
     @ObservationIgnored private var tickTask: Task<Void, Never>?
     @ObservationIgnored private var dismissTask: Task<Void, Never>?
@@ -65,6 +80,7 @@ final class TypingSession {
     @ObservationIgnored private var prepared: PreparedRun?
     @ObservationIgnored private var startedAt = Date()
     @ObservationIgnored private var observers: [NSObjectProtocol] = []
+    @ObservationIgnored private let front = FrontmostBox()
     @ObservationIgnored private var lockedToTarget = false   // events go to one app, whatever is in front
 
     init() {
@@ -77,6 +93,14 @@ final class TypingSession {
             },
             nc.addObserver(forName: NSApplication.didResignActiveNotification, object: nil, queue: .main) { [weak self] _ in
                 MainActor.assumeIsolated { self?.appResignedActive() }
+            },
+            NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main) { [weak self] note in
+                let pid = (note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication)?.processIdentifier
+                MainActor.assumeIsolated { if let pid { self?.front.set(pid) } }
+            },
+            // Formatting settings change what a run will type, so the estimate must follow them.
+            nc.addObserver(forName: UserDefaults.didChangeNotification, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.refreshEstimate() }
             },
         ]
         if DemoMode.isActive { DemoMode.apply(to: self) } else if !Permissions.accessibilityTrusted {
@@ -100,16 +124,45 @@ final class TypingSession {
         default: false
         }
     }
-    var canStart: Bool { !isRunActive && !text.allSatisfy(\.isWhitespace) }
+    var canStart: Bool { !isRunActive && hasText }
+    var isEmpty: Bool { attributed.length == 0 }
+    var formatOptions: FormatOptions {
+        let d = UserDefaults.standard
+        return FormatOptions(listMode: ListMode(rawValue: d.string(forKey: AppDefaults.listMode) ?? "") ?? .appContinues,
+                             bold: d.bool(forKey: AppDefaults.formatBold))
+    }
     var progressFraction: Double { keysTotal > 0 ? Double(keysDone) / Double(keysTotal) : 0 }
     var currentLineID: Int {
         displayLines.last(where: { $0.start <= typedLength })?.id ?? 0
     }
 
     // MARK: editing
-    func textChanged() {
-        characterCount = text.count
-        wordCount = text.split(whereSeparator: \.isWhitespace).count
+    /// The user edited or pasted in the editor.
+    func editorChanged(_ a: NSAttributedString) {
+        attributed = a
+        hasText = a.string.contains { !$0.isWhitespace }
+        rebuildTask?.cancel()
+        rebuildTask = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(120))
+            if !Task.isCancelled { self?.rebuildDocument() }
+        }
+    }
+
+    /// Replaces the text from outside the editor (file drop, demo).
+    func setAttributed(_ a: NSAttributedString) {
+        attributed = a
+        editRevision += 1
+        hasText = a.string.contains { !$0.isWhitespace }
+        rebuildDocument()
+    }
+
+    func setPlainText(_ string: String) { setAttributed(RichPaste.plain(string)) }
+
+    func rebuildDocument() {
+        rebuildTask?.cancel()
+        document = RichImport.document(from: attributed)
+        characterCount = document.text.count
+        wordCount = document.string.split(whereSeparator: \.isWhitespace).count
         refreshEstimate()
     }
 
@@ -121,25 +174,23 @@ final class TypingSession {
     func applyPreset(_ preset: Preset) { profile.apply(preset) }
 
     func load(fileAt url: URL) {
-        let loaded: String?
-        if url.pathExtension.lowercased() == "rtf",
-           let a = try? NSAttributedString(url: url, options: [:], documentAttributes: nil) {
-            loaded = a.string
-        } else {
-            loaded = try? String(contentsOf: url, encoding: .utf8)
+        switch url.pathExtension.lowercased() {
+        case "rtf", "html", "htm":
+            if let a = try? NSAttributedString(url: url, options: [:], documentAttributes: nil) { setAttributed(RichPaste.sanitize(a)) }
+        default:
+            if let s = try? String(contentsOf: url, encoding: .utf8) { setPlainText(s) }
         }
-        if let loaded { text = loaded }
     }
 
     func refreshEstimate() {
         estimateTask?.cancel()
-        let text = text, profile = profile, seed = seed
-        guard !text.allSatisfy(\.isWhitespace) else { estimate = nil; return }
+        let document = document, profile = profile, seed = seed, options = formatOptions
+        guard hasText else { estimate = nil; return }
         estimateTask = Task { [weak self] in
             try? await Task.sleep(for: .milliseconds(300))
             if Task.isCancelled { return }
             let summary = await Task.detached(priority: .userInitiated) {
-                Stats.summarize(Planner.plan(text, profile: profile, seed: seed))
+                Stats.summarize(Planner.plan(document, profile: profile, options: options, seed: seed))
             }.value
             if Task.isCancelled { return }
             self?.estimate = Estimate(duration: summary.totalTime, typos: summary.typos, effectiveWPM: summary.effectiveWPM)
@@ -151,14 +202,15 @@ final class TypingSession {
         guard canStart else { return }
         guard Permissions.accessibilityTrusted else { showPermissionSheet = true; return }
         dismissTask?.cancel()
-        let text = text, profile = profile, seed = seed
+        rebuildDocument()   // pick up any edit still waiting on its debounce
+        let document = document, profile = profile, seed = seed, options = formatOptions
         let delay = max(1, UserDefaults.standard.integer(forKey: AppDefaults.startDelay))
-        displayLines = Self.lines(from: String(Planner.prepareText(text, profile)))
+        displayLines = Self.lines(from: profile.stripIndent ? document.strippingIndent() : document)
         typedLength = 0; keysDone = 0; keysTotal = 0; liveWPM = 0
         requestNotificationAccessOnce()
         runTask = Task { [weak self] in
             async let built = Task.detached(priority: .userInitiated) { () -> PreparedRun in
-                let plan = Planner.plan(text, profile: profile, seed: seed)
+                let plan = Planner.plan(document, profile: profile, options: options, seed: seed)
                 let events = Timeline.build(plan, profile)
                 var committed = plan.outputLengths
                 for i in stride(from: committed.count - 2, through: 0, by: -1) { committed[i] = min(committed[i], committed[i + 1]) }
@@ -174,7 +226,7 @@ final class TypingSession {
             let run = await built
             guard let self, !Task.isCancelled else { return }
             self.prepared = run
-            self.displayLines = Self.lines(from: run.plan.textString)
+            self.displayLines = Self.lines(from: run.plan.document)
             self.keysTotal = run.events.reduce(0) { $0 + ($1.kind == .down ? 1 : 0) }
             self.secondsRemaining = run.duration
             if NSApp.isActive { self.phase = .waitingForFocus } else { self.beginTyping() }
@@ -188,14 +240,18 @@ final class TypingSession {
         progress = box
         // Whatever app is in front now is the one the user clicked into. Optionally keep typing there if they switch away.
         let defaults = UserDefaults.standard
-        let front = NSWorkspace.shared.frontmostApplication
-        let other = front.flatMap { $0.processIdentifier != ProcessInfo.processInfo.processIdentifier ? $0 : nil }
+        let frontApp = NSWorkspace.shared.frontmostApplication
+        let other = frontApp.flatMap { $0.processIdentifier != ProcessInfo.processInfo.processIdentifier ? $0 : nil }
         targetName = other?.localizedName
         lockedToTarget = defaults.bool(forKey: AppDefaults.keepTyping) && other != nil
+        let targetPID = lockedToTarget ? other?.processIdentifier : nil
+        let frontBox = front
         let backend: any KeyboardBackend = DemoMode.isActive ? SilentKeyboard()
-            : QuartzKeyboard(targetPID: lockedToTarget ? other?.processIdentifier : nil,
-                             stopWithEsc: defaults.bool(forKey: AppDefaults.stopWithEsc))
-        let player = Player(events: run.events, backend: backend, onProgress: { done, _, t in box.set(done: done, t: t) })
+            : QuartzKeyboard(targetPID: targetPID, stopWithEsc: defaults.bool(forKey: AppDefaults.stopWithEsc),
+                             targetIsFrontmost: { frontBox.get() == targetPID })
+        let player = Player(events: run.events, backend: backend,
+                            onProgress: { done, _, t in box.set(done: done, t: t) },
+                            onWaiting: { [weak self] waiting in Task { @MainActor in self?.waitingForTarget = waiting } })
         self.player = player
         startedAt = Date()
         phase = .typing
@@ -214,7 +270,7 @@ final class TypingSession {
         guard let run = prepared else { return }
         let (done, t) = progress.get()
         keysDone = done
-        typedLength = min(run.committed[min(done, run.committed.count - 1)], run.plan.text.count)
+        typedLength = min(run.plan.sourceCount(forOutputLength: run.committed[min(done, run.committed.count - 1)]), run.plan.text.count)
         secondsRemaining = max(0, run.duration - t)
         liveWPM = t > 1 ? (Double(typedLength) / 5) / (t / 60) : 0
     }
@@ -222,7 +278,7 @@ final class TypingSession {
     private func finish(_ outcome: PlayerOutcome) {
         tickTask?.cancel(); focusTask?.cancel()
         player = nil
-        lockedToTarget = false; targetName = nil
+        lockedToTarget = false; targetName = nil; waitingForTarget = false
         let elapsed = Date().timeIntervalSince(startedAt)
         switch outcome {
         case .done:
@@ -327,15 +383,24 @@ final class TypingSession {
                  wpm: Double = 0, message: String = "") {
         self.phase = phase; self.keysDone = keysDone; self.keysTotal = keysTotal; typedLength = typed
         secondsRemaining = remaining; liveWPM = wpm; resultMessage = message
-        displayLines = Self.lines(from: text)
+        displayLines = Self.lines(from: document)
     }
 
-    static func lines(from text: String) -> [DisplayLine] {
+    /// Lines for the run view, with bold runs and list markers (display only).
+    static func lines(from doc: RichDocument) -> [DisplayLine] {
+        let markers = Dictionary(doc.items.map { ($0.lineStart, $0.kind == .bullet ? "•" : "\($0.number).") },
+                                 uniquingKeysWith: { first, _ in first })
+        let bold = doc.normalizedBoldForDisplay()
         var out: [DisplayLine] = []
         var start = 0
-        for (i, line) in text.split(separator: "\n", omittingEmptySubsequences: false).enumerated() {
-            out.append(DisplayLine(id: i, text: String(line), start: start))
-            start += line.count + 1
+        for (i, line) in doc.string.split(separator: "\n", omittingEmptySubsequences: false).enumerated() {
+            let end = start + line.count
+            let runs = bold.compactMap { r -> Range<Int>? in
+                let lo = max(r.lowerBound, start), hi = min(r.upperBound, end)
+                return lo < hi ? (lo - start)..<(hi - start) : nil
+            }
+            out.append(DisplayLine(id: i, text: String(line), start: start, bold: runs, marker: markers[start]))
+            start = end + 1
         }
         return out
     }

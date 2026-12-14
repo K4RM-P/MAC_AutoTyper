@@ -20,6 +20,7 @@ import Testing
                 switch e.kind {
                 case .shiftDown: #expect(!shift); shift = true
                 case .shiftUp: #expect(shift); shift = false
+                case .commandDown, .commandUp: break
                 case .down:
                     let sp = keySpec(e.key!, newlineShift: prof.newlineShift)
                     #expect(held[e.idx] == nil && !heldPhys.contains(sp.phys), "same physical key down while held")

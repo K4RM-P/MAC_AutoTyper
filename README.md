@@ -35,12 +35,36 @@ If macOS keeps asking after a rebuild: `tccutil reset Accessibility com.local.hu
 
 **Emergency stop:** Esc, the pointer in the top-left corner of the screen, ⌘., or Stop. Every exit path releases every held key, Shift included.
 
+## Formatted text
+
+Paste formatted text (from Docs, Word, Pages, Notes, a web page) and the editor keeps it: **bold**, numbered lists and bullet lists, shown as pasted. Human Typer then types it with formatting:
+
+- **Bold** is ⌘B pressed at the start and the end of each bold run, with its own short hesitation and Command-key timing.
+- **Lists** type the marker a person would type (`1. `, `- `). By default the app is trusted to continue the list on Return and to end it on a second Return, as Docs, Word, Notes and Slack do. For plain-text fields use Settings → Formatting → Type Every Marker.
+- Settings → Formatting also turns bold off. Italic, underline, nested lists and text sizes are not typed yet.
+
+Formatting never changes how the text is typed. The shortcut and marker strokes are extra; the timing, typos and pauses of the characters are exactly the same, and a test pins plain text to the exact strokes the original engine produced. A typo is never made across a formatting boundary, so a correction can't scramble the bold state.
+
+**Bold and background typing.** Apps only accept menu shortcuts like ⌘B while they are in front, so with Keep Typing in the Target App the text keeps flowing in the background but typing waits at each bold run until the target app is in front, then carries on. The capsule and menu bar say so. Lists and plain text are unaffected.
+
+## Command line (no UI)
+
+```bash
+HumanTyper --stats [file]                    plan statistics and realism checks
+HumanTyper --parse-rich file.html|rtf        how a pasted document is understood (bold runs, list items)
+HumanTyper --type-into "App" file [--every-marker] [--no-bold]
+                                             types a file (.html/.rtf keep formatting) into one running app
+```
+
+`--type-into` posts real keystrokes, but only to the named app.
+
 ## Limitations
 
 - Editors that auto-close brackets or quotes, or autocorrect, will alter the output. Use plain-text fields.
 - Non-US keyboard layouts: the text is still correct, but typo neighbours assume QWERTY.
 - Don't touch the keyboard during a run.
 - Some apps (remote desktops, secure password fields) ignore synthetic keystrokes.
+- Browser and Electron apps (Docs, Slack, Notion) handle shortcuts and list auto-format themselves; bold and lists are verified in TextEdit only.
 
 ## Layout
 

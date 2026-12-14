@@ -69,7 +69,9 @@ struct RunCapsule: View {
                 VStack(alignment: .leading, spacing: 4) {
                     ProgressView(value: session.progressFraction).progressViewStyle(.linear).frame(width: 240)
                     Group {
-                        if case .paused(auto: true) = session.phase {
+                        if session.waitingForTarget {
+                            Text("Bring \(session.targetName ?? "the app") to the front for bold")
+                        } else if case .paused(auto: true) = session.phase {
                             Text("Click into another app to resume")
                         } else {
                             Text("\(session.keysDone.formatted()) of \(session.keysTotal.formatted()) keys · \(Stats.clock(session.secondsRemaining)) left")
