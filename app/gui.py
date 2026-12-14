@@ -116,6 +116,14 @@ class App:
             self.vars[key] = v
             ttk.Scale(sf, from_=lo, to=hi, variable=v, command=lambda _x, k=key, s=step: self._on_slider(k, s)
                       ).grid(row=row, column=1, sticky="ew", padx=6)
+            if key == "wpm":  # exact entry: type any value 15-160
+                sp = ttk.Spinbox(sf, from_=lo, to=hi, increment=1, width=5, textvariable=v,
+                                 command=lambda: self._on_wpm_entry())
+                sp.grid(row=row, column=2)
+                sp.bind("<Return>", lambda e: self._on_wpm_entry())
+                sp.bind("<FocusOut>", lambda e: self._on_wpm_entry())
+                sp.bind("<KeyRelease>", lambda e: self.schedule_estimate())
+                continue
             lab = ttk.Label(sf, width=5, anchor="e")
             lab.grid(row=row, column=2)
             self.value_labels[key] = lab
@@ -167,6 +175,8 @@ class App:
 
     def _refresh_value_labels(self) -> None:
         for key, _l, _lo, _hi, _st, fmt in SLIDERS:
+            if key not in self.value_labels:
+                continue
             self.value_labels[key].configure(text=fmt.format(self.vars[key].get()))
 
     # --------------------------------------------------------- settings events
@@ -195,6 +205,17 @@ class App:
             v.set(q)
         self.vars["preset"].set("Custom")
         self._refresh_value_labels()
+        self.schedule_estimate()
+
+    def _on_wpm_entry(self) -> None:
+        if self._applying:
+            return
+        try:
+            val = float(self.vars["wpm"].get())
+        except (tk.TclError, ValueError):
+            val = self.profile.wpm
+        self.vars["wpm"].set(min(160, max(15, val)))
+        self.vars["preset"].set("Custom")
         self.schedule_estimate()
 
     def _on_option(self) -> None:
@@ -367,7 +388,7 @@ class App:
                 kind, ver, info, plan = self.q.get_nowait()
                 if kind == "plan" and ver == self.est_version:
                     self.cache = ((info[0], info[1], info[2]), plan)
-                    self.estimate.configure(text=estimate_line(plan))
+                    self.estimate.configure(text=f"At {info[1]['wpm']:g} WPM: " + estimate_line(plan))
                 elif kind == "plan_error":
                     self.status.configure(text=f"Planning failed: {info}")
                     if self.state == "planning":
