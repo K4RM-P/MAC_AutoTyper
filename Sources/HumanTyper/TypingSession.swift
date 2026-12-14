@@ -49,6 +49,7 @@ final class TypingSession {
     private(set) var secondsRemaining = 0.0
     private(set) var liveWPM = 0.0
     private(set) var resultMessage = ""
+    private(set) var targetName: String?
     var showPermissionSheet = false
     var accessGranted = false
 
@@ -64,6 +65,7 @@ final class TypingSession {
     @ObservationIgnored private var prepared: PreparedRun?
     @ObservationIgnored private var startedAt = Date()
     @ObservationIgnored private var observers: [NSObjectProtocol] = []
+    @ObservationIgnored private var lockedToTarget = false   // events go to one app, whatever is in front
 
     init() {
         AppDefaults.register()
@@ -184,7 +186,15 @@ final class TypingSession {
         focusTask?.cancel()
         let box = ProgressBox()
         progress = box
-        let backend: any KeyboardBackend = DemoMode.isActive ? SilentKeyboard() : QuartzKeyboard()
+        // Whatever app is in front now is the one the user clicked into. Optionally keep typing there if they switch away.
+        let defaults = UserDefaults.standard
+        let front = NSWorkspace.shared.frontmostApplication
+        let other = front.flatMap { $0.processIdentifier != ProcessInfo.processInfo.processIdentifier ? $0 : nil }
+        targetName = other?.localizedName
+        lockedToTarget = defaults.bool(forKey: AppDefaults.keepTyping) && other != nil
+        let backend: any KeyboardBackend = DemoMode.isActive ? SilentKeyboard()
+            : QuartzKeyboard(targetPID: lockedToTarget ? other?.processIdentifier : nil,
+                             stopWithEsc: defaults.bool(forKey: AppDefaults.stopWithEsc))
         let player = Player(events: run.events, backend: backend, onProgress: { done, _, t in box.set(done: done, t: t) })
         self.player = player
         startedAt = Date()
@@ -212,6 +222,7 @@ final class TypingSession {
     private func finish(_ outcome: PlayerOutcome) {
         tickTask?.cancel(); focusTask?.cancel()
         player = nil
+        lockedToTarget = false; targetName = nil
         let elapsed = Date().timeIntervalSince(startedAt)
         switch outcome {
         case .done:
@@ -253,7 +264,7 @@ final class TypingSession {
             player?.pause()
             phase = .paused(auto: false)
         case .paused:
-            if NSApp.isActive {   // never type into our own window: wait until the user clicks away
+            if NSApp.isActive && !lockedToTarget {   // never type into our own window: wait until the user clicks away
                 player?.pause(auto: true)
                 phase = .paused(auto: true)
             } else {
@@ -266,7 +277,7 @@ final class TypingSession {
 
     // MARK: focus guard
     private func appBecameActive() {
-        guard !DemoMode.isActive else { return }
+        guard !DemoMode.isActive, !lockedToTarget else { return }
         focusTask?.cancel()
         if phase == .typing {
             player?.pause(auto: true)
