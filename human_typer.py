@@ -41,10 +41,38 @@ def _profile_from_args(a: argparse.Namespace) -> Profile:
     return p.clamped()
 
 
+def _type_cli(a: argparse.Namespace) -> int:
+    import time
+    from backends.mac_quartz import QuartzBackend, accessibility_trusted, is_macos
+    from engine.player import Player
+    from engine.timeline import build_timeline
+    if not is_macos():
+        print("--type only works on macOS (use --preview elsewhere).")
+        return 2
+    if not accessibility_trusted(prompt=True):
+        print("Accessibility permission missing: allow your Terminal in System Settings -> "
+              "Privacy & Security -> Accessibility, then re-run.")
+        return 2
+    profile = _profile_from_args(a)
+    seed = a.seed if a.seed is not None else random.randrange(1 << 31)
+    p = plan(_read(a.type), profile, seed)
+    print(estimate_line(p))
+    for n in range(a.delay, 0, -1):
+        print(f"Click into the target window... typing in {n}", end="\r", flush=True)
+        time.sleep(1)
+    print(" " * 60, end="\r")
+    player = Player(build_timeline(p, profile), QuartzBackend())
+    status = player.run()
+    print(f"[{status}]  (Esc / mouse in top-left corner = emergency stop)")
+    return 0 if status == "done" else 1
+
+
 def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(description="Human Typer: types text with human rhythm and typos.")
     ap.add_argument("--dry-run", metavar="FILE", help="print plan stats for FILE ('-' = stdin)")
     ap.add_argument("--preview", metavar="FILE", help="animate typing in Terminal (no OS events)")
+    ap.add_argument("--type", metavar="FILE", help="REAL typing from the CLI (macOS): counts down, then types into the focused app")
+    ap.add_argument("--delay", type=int, default=5, help="--type countdown seconds")
     ap.add_argument("--stats", action="store_true", help="with --dry-run: also print realism checks")
     ap.add_argument("--preset", choices=list(PRESETS))
     ap.add_argument("--wpm", type=float)
@@ -64,6 +92,8 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main(argv: list[str] | None = None) -> int:
     a = build_parser().parse_args(argv)
+    if a.type:
+        return _type_cli(a)
     if a.dry_run or a.preview:
         profile = _profile_from_args(a)
         text = _read(a.dry_run or a.preview)
