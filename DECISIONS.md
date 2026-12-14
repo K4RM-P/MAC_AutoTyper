@@ -20,3 +20,20 @@
 - **`--type FILE`** (extra CLI flag) exists for the Milestone 5 manual test of the real Quartz backend.
 - **Settings file** also stores the preset name; unknown/invalid values are dropped and clamped.
 - **Non-macOS GUI** falls back to a terminal-printing backend so the GUI can be developed/tested elsewhere.
+
+# Swift rewrite (SwiftUI, macOS 26)
+
+- **SwiftPM, not Xcode/XcodeGen.** The Mac had only the Command Line Tools (no `xcodebuild`), so the project is a Swift package and `scripts/build_app.sh` assembles, signs and installs the `.app`. Without Xcode there is also no `SwiftUIMacros` plugin, so `@State` can't be used; the one place that needed it lives in the `@Observable` session instead.
+- **Test runner.** The CLT don't expose the Swift Testing macro plugin to SwiftPM, so `scripts/test.sh` passes its path explicitly.
+- **Engine is a direct port.** Same constants and tables as the Python version; randomness is a seeded SplitMix64 + xoshiro256** (streams differ from Python, statistics match). Text is split into `Character`s, so emoji and combining accents are single keystrokes.
+- **`releaseAll()` keeps the "Shift wanted" flag**, so resuming after a pause re-presses Shift inside a Shift group (caught by the pause/resume test).
+- **Pointer-corner check uses `CGEvent(source: nil).location`**, which already has a top-left origin, instead of converting `NSEvent.mouseLocation`.
+- **Player clock** is a small protocol over `ContinuousClock` so tests can drive a fake clock.
+- **Typed-text progress** shows the prefix that will never be erased; the caret sits on the next character as an accent highlight (no reflow, unlike an inserted glyph).
+- **Sliders snap in their binding** rather than using `step:`, which draws a tick for every value. End labels sit under the track so every track shares one edge.
+- **Inspector section "Pace"** (not "Speed") to avoid a section and a row with the same name.
+- **Resume from the window** keeps the run paused until the user clicks into another app, so nothing is ever typed into Human Typer itself.
+- **Signing.** A stable identity is needed for the Accessibility grant to survive rebuilds; see the README.
+- **Demo mode** (`--demo <state> --appearance light|dark`) drives the UI with a silent backend for design review; it never posts key events.
+- **Not verified here:** Increase Contrast and Reduce Transparency variants, and the manual acceptance run (TextEdit diff, Esc/corner/Stop with no stuck Shift, Shift-Return in chat apps, Notes unicode, browser and Docs). These need keystrokes and are left for you.
+- **Known oddity:** the Python CLI once aborted with "Esc pressed" about 180 characters into a TextEdit run, with no known cause. The Swift build keeps the same Esc check; if it recurs, look there first.

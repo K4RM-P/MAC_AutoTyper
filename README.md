@@ -1,58 +1,54 @@
-# Human Typer for macOS
+# Human Typer
 
-Paste text, click **Type**, click into any app, and Human Typer types it with real OS keystrokes at a human pace,
-making and fixing realistic typos. When it finishes the target contains your text exactly.
+A native macOS 26 (Tahoe) app, written in SwiftUI with Liquid Glass. Paste text, press Type, click into any other app, and Human Typer types it there with real keystrokes at a human pace, making and fixing realistic typos. The final text is exactly what you pasted.
 
-## Setup
+The behaviour spec is [PRD.md](PRD.md). The original Python/tkinter prototype lives untouched in [python-reference/](python-reference/) as the behavioural reference.
 
-```bash
-./run.command          # or double-click it in Finder
-```
+## Build and install
 
-It creates `.venv`, installs `pyobjc-framework-Quartz` and `pyobjc-framework-ApplicationServices`, and launches the GUI.
-Needs Python 3.10+ with tkinter: the python.org installer includes it; with Homebrew run `brew install python-tk`.
-
-The first time you run it from Finder, macOS may block it: right-click → Open, or `chmod +x run.command`.
-
-### Permissions (important)
-
-1. **Accessibility** (required): System Settings → Privacy & Security → Accessibility → enable **Terminal** (or whichever
-   app launched Python). **Restart Human Typer afterwards.** The window shows a banner with an *Open Settings* button
-   until it's granted. Without it macOS silently drops the keystrokes.
-2. **Input Monitoring** (for the Esc emergency stop): System Settings → Privacy & Security → Input Monitoring → enable
-   the same app. If Esc doesn't stop typing, this is the cause. Stop, the mouse-corner failsafe and auto-pause work without it.
-
-## Usage
-
-1. Paste text (or *Paste from clipboard*), pick a preset or tune the sliders. The estimate line updates live.
-2. Click **Type**. During the countdown, click into the target window. Typing starts 0.6 s after Human Typer loses focus.
-3. **Pause/Resume**, **Stop**, **Esc**, or the **mouse in the top-left corner** halt typing immediately. All keys, Shift included, are released.
-4. Clicking back into the Human Typer window pauses typing automatically; it resumes 0.6 s after you leave.
-
-Options: **New line key** (Enter or Shift+Enter, use Shift+Enter in Slack/Discord/ChatGPT so Enter doesn't send);
-**Strip leading indentation** (for editors that auto-indent); **Key rollover**, **Speed drift**, **Punctuation pauses**.
-Settings persist in `~/.human_typer.json`.
-
-### CLI
+Requires macOS 26 or later and the Swift 6.2+ toolchain (Xcode or just the Command Line Tools).
 
 ```bash
-python human_typer.py --dry-run samples/prose.txt --stats        # plan stats + realism checks
-python human_typer.py --preview samples/prose.txt --speed 5      # Terminal animation, no keystrokes posted
-python human_typer.py --type samples/prose.txt --delay 5         # REAL typing from the CLI (macOS)
+scripts/build_app.sh --install     # builds, signs, copies to /Applications/Human Typer.app
+scripts/test.sh                    # engine tests (Swift Testing)
+.build/debug/HumanTyper --stats    # plan statistics and realism checks, no UI, no keystrokes
 ```
-Extra flags: `--preset --wpm --variation --typos --noticing --thinking --newline-key --strip-indent --no-rollover --seed`.
 
-## Tests
+### Signing and permissions
 
-```bash
-pip install -r requirements-dev.txt && pytest
-```
-The engine is pure Python; tests run on any OS.
+macOS ties the Accessibility permission to the app's code identity. An ad-hoc signature changes on every build, so the grant would be lost each time. `build_app.sh` signs with, in order: an Apple Development certificate, a self-signed "Human Typer Local Signing" certificate in your login keychain, or ad-hoc as a last resort. To create the local certificate, make a code-signing certificate with that common name and import it into the login keychain.
+
+If macOS keeps asking after a rebuild: `tccutil reset Accessibility com.local.humantyper`, then allow the app again.
+
+## First launch
+
+1. **Accessibility (required).** System Settings → Privacy & Security → Accessibility → add Human Typer. The permission sheet closes by itself once access is granted.
+2. **Input Monitoring (for Esc).** System Settings → Privacy & Security → Input Monitoring → add Human Typer. Without it, Esc may not stop a run. The pointer corner, ⌘. and Stop always work.
+
+## Using it
+
+- Paste text (⌘V) or drop a .txt, .md or .rtf file on the window.
+- Choose a preset or adjust the sliders in the inspector (⌥⌘I). The estimate updates live.
+- Press Type (⌘↩), then click into the target app during the countdown. Typing starts 0.6 s after Human Typer loses focus.
+- Use New Line Key → Shift-Return (Advanced) for chat apps that send on Return. Turn on Remove leading indentation for editors that auto-indent.
+- Pause (⇧⌘P) and Stop (⌘.) are in the Typing menu, the toolbar, the floating capsule and the menu bar item. Clicking back into the Human Typer window pauses automatically and resumes 0.6 s after you leave.
+
+**Emergency stop:** Esc, the pointer in the top-left corner of the screen, ⌘., or Stop. Every exit path releases every held key, Shift included.
 
 ## Limitations
 
-- **Auto-closing brackets/quotes and autocorrect** in some editors will alter the output. Turn them off or type into a plain-text field.
-- **Non-US keyboard layouts:** text comes out right (unicode string is sent), but typo neighbours assume US QWERTY.
-- **Don't type on the keyboard (or move the mouse to the corner) during a run.**
-- Some apps (remote desktops, games, secure password fields) ignore synthetic events.
-- Typos are always corrected; v1 never leaves mistakes in.
+- Editors that auto-close brackets or quotes, or autocorrect, will alter the output. Use plain-text fields.
+- Non-US keyboard layouts: the text is still correct, but typo neighbours assume QWERTY.
+- Don't touch the keyboard during a run.
+- Some apps (remote desktops, secure password fields) ignore synthetic keystrokes.
+
+## Layout
+
+```
+Package.swift                 SwiftPM package (no Xcode project needed)
+Sources/HumanTyperEngine/     pure logic: profile, keyboard model, planner, timeline, player, stats
+Sources/HumanTyper/           SwiftUI app, Quartz keyboard backend, session state
+Tests/HumanTyperEngineTests/  Swift Testing ports of T1-T7
+scripts/                      build_app.sh, test.sh, shot.sh and windowid.swift (design-review screenshots)
+python-reference/             the original implementation, untouched
+```
