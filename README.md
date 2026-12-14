@@ -23,7 +23,7 @@ If macOS keeps asking after a rebuild: `tccutil reset Accessibility com.local.hu
 ## First launch
 
 1. **Accessibility (required).** System Settings → Privacy & Security → Accessibility → add Human Typer. The permission sheet closes by itself once access is granted.
-2. **Input Monitoring (for Esc).** System Settings → Privacy & Security → Input Monitoring → add Human Typer. Without it, Esc may not stop a run. The pointer corner, ⌘. and Stop always work.
+2. **Input Monitoring (only if the Esc shortcuts don't respond).** System Settings → Privacy & Security → Input Monitoring → add Human Typer. Without the shortcuts, Esc stops a run at once instead; the pointer corner, ⌘. and Stop always work.
 
 ## Using it
 
@@ -33,7 +33,9 @@ If macOS keeps asking after a rebuild: `tccutil reset Accessibility com.local.hu
 - Use New Line Key → Shift-Return (Advanced) for chat apps that send on Return. Turn on Remove leading indentation for editors that auto-indent.
 - Pause (⇧⌘P) and Stop (⌘.) are in the Typing menu, the toolbar, the floating capsule and the menu bar item. Clicking back into the Human Typer window pauses automatically and resumes 0.6 s after you leave.
 
-**Emergency stop:** Esc, the pointer in the top-left corner of the screen, ⌘., or Stop. Every exit path releases every held key, Shift included.
+**Keys, from any app:** ⌘Esc starts a run, or resumes a paused one. Esc pauses a run, or cancels the countdown. The key is swallowed only when it acts, so Esc works normally in other apps the rest of the time (and during a pause). Turn this off in Settings → Esc Shortcuts if you need Esc elsewhere while it types.
+
+**Stopping:** the Stop button, ⌘., or the pointer in the top-left corner of the screen, all immediate. Every exit path releases every held key, Shift included.
 
 ## Formatted text
 

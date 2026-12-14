@@ -23,7 +23,6 @@ struct CountdownHUD: View {
                 .glassEffect(.regular, in: .circle)
                 Text(hud).font(.callout).foregroundStyle(.secondary)
             }
-            .overlay { Button("Cancel") { session.stop() }.keyboardShortcut(.cancelAction).opacity(0).allowsHitTesting(false) }
             .transition(.opacity.combined(with: .scale(0.96)))
             .accessibilityElement(children: .combine)
             .accessibilityAddTraits(.updatesFrequently)

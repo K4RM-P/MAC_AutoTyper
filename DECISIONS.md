@@ -48,3 +48,10 @@
 - **AppKit editor.** SwiftUI's `TextEditor` can't keep pasted lists, so the text area is an `NSTextView` styled like the old one. Pasted HTML/RTF keeps bold, italic, underline, size and lists; colours and web fonts are dropped so text stays readable in dark mode. Plain pastes take the normal path and keep exact line endings; the trailing paragraph break that HTML conversion adds is removed for rich pastes only.
 - **Stale layout.** Text set before the view had a width could lose a list marker on screen; the editor relayouts after it is sized. The data was always correct (checked by a text-view round trip in `--parse-rich --via-textview`).
 - **Not verified:** list auto-continuation in real apps (Docs, Word, Notes, Slack), and bold in browsers. Only TextEdit was tested.
+
+# Esc shortcuts
+
+- **Global Esc and ⌘Esc through a session event tap** (`Hotkeys`). Esc pauses a run or cancels the countdown; ⌘Esc starts a run or resumes a paused one. A second Esc while paused is deliberately not a stop: it passes through to the app in front. Stopping is the Stop button, ⌘. or the pointer corner.
+- **Swallowed only when acted on**, including the key-up and auto-repeats of a handled press, so the app being typed into never receives the Esc that paused it, and Esc behaves normally in every other situation.
+- **Fallback:** if the tap can't be installed (no Accessibility yet), Esc keeps its old meaning, an immediate stop polled by the player. The tap is retried each time the app becomes active.
+- **Tested** in demo mode (silent backend) with TextEdit in front: ⌘Esc start, Esc pause, Esc ignored while paused, ⌘Esc resume, Esc cancels the countdown.

@@ -12,6 +12,8 @@ enum DemoMode {
     }
 
     static var state: String? { value(after: "--demo") }
+    /// Demo runs log what they do to stderr so a script can check it.
+    static func log(_ message: String) { if isActive { FileHandle.standardError.write(Data((message + "\n").utf8)) } }
     static var isActive: Bool { state != nil }
     static var colorScheme: ColorScheme? {
         switch value(after: "--appearance") { case "dark": .dark; case "light": .light; default: nil }

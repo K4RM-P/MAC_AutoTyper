@@ -106,6 +106,25 @@ final class TypingSession {
         if DemoMode.isActive { DemoMode.apply(to: self) } else if !Permissions.accessibilityTrusted {
             showPermissionSheet = true
         }
+        Hotkeys.shared.handler = { [weak self] key in MainActor.assumeIsolated { self?.hotkey(key) ?? false } }
+        Hotkeys.shared.installIfPossible()
+    }
+
+    // MARK: hotkeys
+    /// Esc pauses a running run or cancels the countdown. ⌘Esc starts a run, or resumes a paused one. Anything else is left
+    /// alone, so Esc keeps working normally in other apps. Returns true if the key was used (and is swallowed).
+    private func hotkey(_ key: Hotkeys.Key) -> Bool {
+        guard UserDefaults.standard.bool(forKey: AppDefaults.stopWithEsc) else { return false }
+        DemoMode.log("hotkey \(key) in \(phase)")
+        switch (key, phase) {
+        case (.escape, .countdown), (.escape, .waitingForFocus): stop(); return true
+        case (.escape, .typing): togglePause(); return true
+        case (.commandEscape, .idle), (.commandEscape, .finished), (.commandEscape, .stopped):
+            guard canStart else { return false }
+            start(); return true
+        case (.commandEscape, .paused): togglePause(); return true
+        default: return false
+        }
     }
 
     // MARK: derived
@@ -247,7 +266,9 @@ final class TypingSession {
         let targetPID = lockedToTarget ? other?.processIdentifier : nil
         let frontBox = front
         let backend: any KeyboardBackend = DemoMode.isActive ? SilentKeyboard()
-            : QuartzKeyboard(targetPID: targetPID, stopWithEsc: defaults.bool(forKey: AppDefaults.stopWithEsc),
+            : QuartzKeyboard(targetPID: targetPID,
+                             // Esc is handled by the global hotkey; the old immediate Esc stop is only the fallback without it.
+                             stopWithEsc: defaults.bool(forKey: AppDefaults.stopWithEsc) && !Hotkeys.shared.isInstalled,
                              targetIsFrontmost: { frontBox.get() == targetPID })
         let player = Player(events: run.events, backend: backend,
                             onProgress: { done, _, t in box.set(done: done, t: t) },
@@ -333,6 +354,7 @@ final class TypingSession {
 
     // MARK: focus guard
     private func appBecameActive() {
+        Hotkeys.shared.installIfPossible()   // Accessibility may have been granted while the app was running
         guard !DemoMode.isActive, !lockedToTarget else { return }
         focusTask?.cancel()
         if phase == .typing {

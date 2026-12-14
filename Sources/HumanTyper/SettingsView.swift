@@ -23,9 +23,9 @@ struct SettingsView: View {
             }
             Section {
                 Toggle("Keep Typing in the Target App", isOn: $keepTyping)
-                Toggle("Stop with Esc", isOn: $stopWithEsc)
+                Toggle("Esc Shortcuts", isOn: $stopWithEsc)
             } header: { Text("While Typing") } footer: {
-                Text("Typing stays in the app you clicked into, even if you switch to another app. Turn off Stop with Esc if you press Esc elsewhere while it types. The pointer corner, ⌘. and Stop always work.")
+                Text("Typing stays in the app you clicked into, even if you switch to another app. With Esc Shortcuts on, Esc pauses typing or cancels the countdown, and ⌘Esc starts a run or resumes a paused one, from any app. Turn it off if you need Esc in other apps. The pointer corner, ⌘. and Stop always stop at once.")
             }
             Section {
                 Toggle("Bold with ⌘B", isOn: $formatBold)
@@ -44,13 +44,14 @@ struct SettingsView: View {
                 Toggle("Keep in Menu Bar", isOn: $keepInMenuBar)
             }
             Section("Emergency Stop") {
-                LabeledContent("Esc", value: stopWithEsc ? "Stops typing" : "Off")
-                LabeledContent("Pointer in top-left corner", value: "Stops typing")
-                LabeledContent("⌘.", value: "Stops typing")
+                LabeledContent("Esc", value: stopWithEsc ? "Pauses, or cancels the countdown" : "Off")
+                LabeledContent("⌘Esc", value: stopWithEsc ? "Starts or resumes" : "Off")
+                LabeledContent("Pointer in top-left corner", value: "Stops at once")
+                LabeledContent("⌘.", value: "Stops at once")
             }
-            if !dismissedNote && !Permissions.inputMonitoringGranted {
+            if !dismissedNote && !Hotkeys.shared.isInstalled {
                 Section {
-                    Text("Esc needs Input Monitoring. Without it, Esc may not stop a run. The pointer corner, ⌘. and the Stop button always work.")
+                    Text("The Esc shortcuts aren't active, probably because Accessibility or Input Monitoring isn't allowed yet. The pointer corner, ⌘. and the Stop button always work.")
                     HStack {
                         Button("Open System Settings") { Permissions.openInputMonitoringSettings() }
                         Button("Dismiss") { dismissedNote = true }
